@@ -58,13 +58,22 @@ presently does not exist.
 
 ## Install it from PyPI
 
-```bash
-pip install scdataloader
-# or
-pip install scDataLoader[dev] # for dev dependencies
+scDataLoader 2.2 supports Python 3.10 through 3.15. When there is no
+prebuilt h5py wheel for your platform (including Python 3.15 with h5py 3.16),
+install HDF5 development headers and a C compiler before running uv. On Ubuntu
+use `sudo apt-get install build-essential libhdf5-dev pkg-config`. On macOS use
+`brew install hdf5` and `export HDF5_DIR="$(brew --prefix hdf5)"`.
 
-lamin init --storage ./testdb --name test --modules bionty
+```bash
+uv add scdataloader
+uv run lamin init --storage ./testdb --name test --modules bionty
 ```
+
+For development, clone this repository and run `uv run --extra dev pytest`.
+Default tests use synthetic data and temporary files. Set
+`SCDATALOADER_RUN_INTEGRATION=1` to also run the test that downloads ontology
+data. After upgrading, use a new `store_location` for cached training indices
+so that held-out data is selected using the corrected split logic.
 
 if you start with lamin and had to do a `lamin init`, you will also need to
 populate your ontologies. This is because scPRINT is using ontologies to define

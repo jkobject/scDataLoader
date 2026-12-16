@@ -1,5 +1,4 @@
 import argparse
-from typing import List, Optional, Union
 
 import lamindb as ln
 
@@ -10,12 +9,21 @@ from scdataloader.preprocess import (
 )
 
 
-# scdataloader --instance="laminlabs/cellxgene" --name="cellxgene-census" --version="2023-12-15" \
+# scdataloader preprocess --instance="laminlabs/cellxgene" --name="cellxgene-census" --version="2023-12-15" \
 # --description="scPRINT-V2 datasets" --new_name="scprint v2" --n_hvg_for_postp=4000 --cache=False \
 # --filter_gene_by_counts=0 --filter_cell_by_counts=300 --min_valid_genes_id=500 \
 # --min_nnz_genes=120 --min_dataset_size=100 --maxdropamount=90 \
-# --organisms=["NCBITaxon:9606","NCBITaxon:9544","NCBITaxon:9483","NCBITaxon:10090"] \
+# --organisms NCBITaxon:9606 NCBITaxon:9544 NCBITaxon:9483 NCBITaxon:10090 \
 # --start_at=0
+def _boolean(value: str) -> bool:
+    """Parse explicit CLI booleans without treating "False" as true."""
+    if value.lower() in {"true", "1", "yes"}:
+        return True
+    if value.lower() in {"false", "0", "no"}:
+        return False
+    raise argparse.ArgumentTypeError("expected true or false")
+
+
 def main():
     """
     Main function to either preprocess datasets in a lamindb collection or populate ontologies.
@@ -23,7 +31,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Preprocess datasets or populate ontologies."
     )
-    subparsers = parser.add_subparsers(dest="command", help="Available commands")
+    subparsers = parser.add_subparsers(dest="command", required=True, help="Available commands")
 
     # Preprocess command
     preprocess_parser = subparsers.add_parser("preprocess", help="Preprocess datasets")
@@ -92,7 +100,7 @@ def main():
     )
     preprocess_parser.add_argument(
         "--binning",
-        type=Optional[int],
+        type=int,
         default=None,
         help="Determines whether to bin the data into discrete values of number of bins provided.",
     )
@@ -104,13 +112,13 @@ def main():
     )
     preprocess_parser.add_argument(
         "--length_normalize",
-        type=bool,
+        type=_boolean,
         default=False,
         help="Determines whether to normalize the length.",
     )
     preprocess_parser.add_argument(
         "--force_preprocess",
-        type=bool,
+        type=_boolean,
         default=False,
         help="Determines whether to force preprocessing.",
     )
@@ -149,7 +157,7 @@ def main():
     )
     preprocess_parser.add_argument(
         "--batch_keys",
-        type=List[str],
+        nargs="+",
         default=[
             "assay_ontology_term_id",
             "self_reported_ethnicity_ontology_term_id",
@@ -161,25 +169,25 @@ def main():
     )
     preprocess_parser.add_argument(
         "--skip_validate",
-        type=bool,
+        type=_boolean,
         default=False,
         help="Determines whether to skip validation.",
     )
     preprocess_parser.add_argument(
         "--do_postp",
-        type=bool,
+        type=_boolean,
         default=True,
         help="Determines whether to do postprocessing.",
     )
     preprocess_parser.add_argument(
         "--cache",
-        type=bool,
+        type=_boolean,
         default=False,
         help="Determines whether to cache the dataset.",
     )
     preprocess_parser.add_argument(
         "--organisms",
-        type=list,
+        nargs="+",
         default=[
             "NCBITaxon:9606",
             "NCBITaxon:10090",
@@ -188,7 +196,7 @@ def main():
     )
     preprocess_parser.add_argument(
         "--force_preloaded",
-        type=bool,
+        type=_boolean,
         default=False,
         help="Determines whether the dataset is preloaded.",
     )
@@ -246,6 +254,8 @@ def main():
         n_hvg_for_postp=args.n_hvg_for_postp,
         hvg_flavor=args.hvg_flavor,
         cache=args.cache,
+        organisms=args.organisms,
+        force_lamin_cache=args.force_preloaded,
         binning=args.binning,
         result_binned_key=args.result_binned_key,
         length_normalize=args.length_normalize,
@@ -274,7 +284,7 @@ def main():
     )
 
     print(
-        f"Preprocessed dataset saved with version {args.version} and name {args.new_name}."
+        f"Preprocessed dataset saved with version {args.new_version} and name {args.new_name}."
     )
 
 

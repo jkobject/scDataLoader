@@ -15,7 +15,6 @@ import torch
 from torch.utils.data import DataLoader, Sampler, Subset
 from torch.utils.data.sampler import (
     RandomSampler,
-    SequentialSampler,
     SubsetRandomSampler,
     WeightedRandomSampler,
 )
@@ -420,28 +419,32 @@ class DataModule(L.LightningDataModule):
                 idx_full = np.arange(len(labels))[~badloc]
             else:
                 idx_full = np.arange(self.n_samples)
+            self.test_datasets = []
             if len_test > 0:
-                # this way we work on some never seen datasets
-                # keeping at least one
-                len_test = (
-                    len_test
-                    if len_test > self.dataset.mapped_dataset.n_obs_list[0]
-                    else self.dataset.mapped_dataset.n_obs_list[0]
-                )
-                cs = 0
-                d_size = list(enumerate(self.dataset.mapped_dataset.n_obs_list))
-                random.Random(42).shuffle(d_size)  # always same order
-                for i, c in d_size:
-                    if cs + c > len_test:
+                # Hold out complete shards, retaining only cells that passed filtering.
+                mapped = self.dataset.mapped_dataset
+                shard_ids = mapped.storage_idx[idx_full]
+                sizes = list(enumerate(np.bincount(shard_ids)))
+                random.Random(42).shuffle(sizes)
+                held_out = []
+                total = 0
+                for i, size in sizes:
+                    if size == 0 or total + size + len_valid >= len(idx_full):
+                        continue
+                    if held_out and total + size > len_test:
+                        continue
+                    held_out.append(i)
+                    total += size
+                    if total >= len_test:
                         break
-                    else:
-                        self.test_datasets.append(
-                            self.dataset.mapped_dataset.path_list[i].path
-                        )
-                        cs += c
-                len_test = cs
-                self.test_idx = idx_full[:len_test]
-                idx_full = idx_full[len_test:]
+                if not held_out:
+                    raise ValueError(
+                        "No shard can be held out while retaining training data"
+                    )
+                self.test_datasets = [str(mapped.path_list[i]) for i in held_out]
+                mask = np.isin(shard_ids, held_out)
+                self.test_idx = idx_full[mask]
+                idx_full = idx_full[~mask]
             else:
                 self.test_idx = None
 
@@ -543,6 +546,7 @@ class DataModule(L.LightningDataModule):
                 print(f"Using {self.sampler_workers} workers for class indexing")
                 train_sampler = LabelWeightedSampler(
                     labels=self.train_labels,
+                    exclude_last_label=len(self.idx_full) < self.n_samples,
                     weight_scaler=self.weight_scaler,
                     num_samples=int(self.n_samples_per_epoch),
                     element_weights=self.nnz,
@@ -592,9 +596,7 @@ class DataModule(L.LightningDataModule):
             DataLoader | List: Test DataLoader, or empty list if no test split.
         """
         return (
-            DataLoader(
-                self.dataset, sampler=SequentialSampler(self.test_idx), **self.kwargs
-            )
+            DataLoader(Subset(self.dataset, self.test_idx), **self.kwargs)
             if self.test_idx is not None
             else []
         )
@@ -610,7 +612,7 @@ class DataModule(L.LightningDataModule):
         """
         subset = Subset(self.dataset, self.idx_full)
         return DataLoader(
-            self.dataset,
+            subset,
             sampler=RankShardSampler(len(subset), start_at=self.start_at),
             **self.kwargs,
         )
@@ -638,6 +640,7 @@ class LabelWeightedSampler(Sampler[int]):
         force_recompute_indices: bool = False,
         curiculum: int = 0,
         restrict_to_subset: Optional[int] = None,
+        exclude_last_label: bool = True,
     ) -> None:
         """
         Weighted random sampler balancing both class frequencies and element weights.
@@ -655,8 +658,9 @@ class LabelWeightedSampler(Sampler[int]):
 
         Args:
             labels (np.ndarray): Integer class label for each dataset element.
-                Shape: (dataset_size,). The last unique label is treated as
-                "excluded" with weight 0.
+                Shape: (dataset_size,).
+            exclude_last_label: Reserve the last class for excluded cells.
+                Set to False when every cell belongs to the training split.
             num_samples (int): Number of samples to draw per epoch.
             replacement (bool, optional): Whether to sample with replacement.
                 Defaults to True.
@@ -698,14 +702,15 @@ class LabelWeightedSampler(Sampler[int]):
             ...     pass
         """
         print("Initializing optimized parallel weighted sampler...")
-        super(LabelWeightedSampler, self).__init__(None)
+        super().__init__()
         self.count = 0
         self.curiculum = curiculum
 
         # Compute label weights (incorporating class frequencies)
         # Directly use labels as numpy array without conversion
         counts = np.bincount(labels)
-        counts[-1] = 0  # Ensure the weight for the 'NONE' class is zero
+        if exclude_last_label:
+            counts[-1] = 0
         label_weights = (weight_scaler * counts) / (counts + weight_scaler)
         self.label_weights = torch.as_tensor(
             label_weights, dtype=torch.float32
@@ -835,7 +840,11 @@ class LabelWeightedSampler(Sampler[int]):
             desc="Processing classes in sampler",
         ):
             klass_index = self.klass_indices[
-                self.klass_offsets[label] : self.klass_offsets[label + 1]
+                self.klass_offsets[label] : (
+                    self.klass_offsets[label + 1]
+                    if label + 1 < len(self.klass_offsets)
+                    else None
+                )
             ]
 
             if klass_index.numel() == 0:
@@ -1077,4 +1086,4 @@ class RankShardSampler(Sampler[int]):
         return iter(range(self.start, self.end))
 
     def __len__(self):
-        return self.end - self.start
+        return max(0, self.end - self.start)

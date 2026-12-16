@@ -1,30 +1,23 @@
-import shutil
-import sys
+"""Keep regular tests independent of external data and the user's Lamin settings."""
 
-import lamindb as ln
+import os
+import tempfile
+
 import pytest
 
+_settings = tempfile.TemporaryDirectory()
+os.environ["LAMIN_SETTINGS_DIR"] = _settings.name
 
-def pytest_sessionstart():
+
+@pytest.fixture
+def ontology_db(monkeypatch):
+    """Create an isolated database only when running the full integration test."""
+    if os.environ.get("SCDATALOADER_RUN_INTEGRATION") != "1":
+        pytest.skip("set SCDATALOADER_RUN_INTEGRATION=1 to download ontology data")
+
+    import lamindb as ln
+
+    monkeypatch.chdir(_settings.name)
     ln.setup.init(
-        storage="./test-scdataloaderdb", name="test-scdataloader", modules="bionty"
+        storage=f"{_settings.name}/storage", name="test-scdataloader", modules="bionty"
     )
-    ln.settings.creation.artifact_silence_missing_run_warning = True
-    ln.settings.track_run_inputs = False
-
-
-def pytest_sessionfinish(session):
-    shutil.rmtree("./test-scdataloaderdb")
-    ln.setup.delete("test-scdataloader", force=True)
-
-
-## each test runs on cwd to its temp dir
-# @pytest.fixture(autouse=True)
-# def go_to_tmpdir(request):
-#    # Get the fixture dynamically by its name.
-#    tmpdir = request.getfixturevalue("tmpdir")
-#    # ensure local test created packages can be imported
-#    sys.path.insert(0, str(tmpdir))
-#    # Chdir only for the duration of the test.
-#    with tmpdir.as_cwd():
-#        yield

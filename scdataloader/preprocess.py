@@ -679,7 +679,7 @@ def is_log1p(adata: AnnData) -> bool:
         is used in the highly variable gene selection step.
     """
     max_, min_ = adata.X.max(), adata.X.min()
-    if max_ > 30:
+    if max_ == 0 or max_ > 30:
         return False
     if min_ < 0:
         return False
@@ -732,6 +732,8 @@ def binning(row: np.ndarray, n_bins: int) -> np.ndarray:
     """Binning the row into n_bins."""
     # TODO: use torch.quantile and torch.bucketize
     dtype = row.dtype
+    if not row.any():
+        return np.zeros_like(row)
     if row.min() <= 0:
         non_zero_ids = row.nonzero()
         non_zero_row = row[non_zero_ids]

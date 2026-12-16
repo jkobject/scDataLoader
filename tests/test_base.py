@@ -14,7 +14,7 @@ from scdataloader.base import NAME
 from scdataloader.preprocess import additional_postprocess, additional_preprocess
 
 
-def test_base():
+def test_base(ontology_db):
     assert NAME == "scdataloader"
     adata = sc.read_h5ad(os.path.join(os.path.dirname(__file__), "test.h5ad"))
     print("populating ontology...")

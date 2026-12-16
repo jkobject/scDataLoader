@@ -115,11 +115,11 @@ class Collator:
         """
         if genedf is None:
             genedf = load_genes(self.organisms)
-            self.organism_ids = (
-                set([org_to_id[k] for k in self.organisms])
-                if org_to_id is not None
-                else set(self.organisms)
-            )
+        self.organism_ids = (
+            {org_to_id[k] for k in self.organisms}
+            if org_to_id is not None
+            else set(self.organisms)
+        )
         self.org_to_id = org_to_id
         self.to_subset = {}
         self.accepted_genes = {}
@@ -139,7 +139,7 @@ class Collator:
             if valid_genes is not None:
                 self.accepted_genes.update({org: ogenedf.index.isin(valid_genes)})
             if len(genelist) > 0:
-                df = ogenedf[ogenedf.index.isin(valid_genes)]
+                df = tot[tot.organism == organism]
                 self.to_subset.update({org: df.index.isin(genelist)})
 
     def __call__(self, batch) -> dict[str, Tensor]:
@@ -197,7 +197,8 @@ class Collator:
         is_meta = []
         knn_cells = []
         knn_cells_info = []
-        for elem in batch:
+        for sample in batch:
+            elem = sample.copy()  # Gene selection must not mutate cached neighbors.
             organism_id = elem[self.organism_name]
             if organism_id not in self.organism_ids:
                 continue
@@ -215,11 +216,11 @@ class Collator:
                 if "knn_cells" in elem:
                     nnz_loc = np.where(expr + elem["knn_cells"].sum(0) > 0)[0]
                     ma = self.max_len if self.max_len < len(nnz_loc) else len(nnz_loc)
-                    loc = np.argsort(expr + elem["knn_cells"].mean(0))[-(ma):][::-1]
+                    loc = np.argsort(expr + elem["knn_cells"].mean(0))[::-1][:ma]
                 else:
                     nnz_loc = np.where(expr > 0)[0]
                     ma = self.max_len if self.max_len < len(nnz_loc) else len(nnz_loc)
-                    loc = np.argsort(expr)[-(ma):][::-1]
+                    loc = np.argsort(expr)[::-1][:ma]
                 # nnz_loc = [1] * 30_000
                 # loc = np.argsort(expr)[-(self.max_len) :][::-1]
             elif self.how == "random expr":
@@ -308,9 +309,10 @@ class Collator:
 
         # normalize counts
         if self.norm_to is not None:
-            expr = (expr * self.norm_to) / total_count[:, None]
-            # TODO: solve issue here
-            knn_cells = (knn_cells * self.norm_to) / total_count[:, None]
+            depth = np.where(total_count == 0, 1, total_count)
+            expr = (expr * self.norm_to) / depth[:, None]
+            if knn_cells.size:
+                knn_cells = (knn_cells * self.norm_to) / depth[:, None, None]
         if self.logp1:
             expr = np.log2(1 + expr)
             knn_cells = np.log2(1 + knn_cells)
