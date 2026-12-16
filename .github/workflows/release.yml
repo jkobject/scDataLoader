@@ -1,48 +1,31 @@
-name: Upload Python Package
-
+name: Publish 2.2.0
 on:
   push:
-    # Sequence of patterns matched against refs/tags
-    tags:
-      - "*" # Push events to matching v*, i.e. v1.0, v20.15.10
-
-  # Allows you to run this workflow manually from the Actions tab
-  workflow_dispatch:
+    branches: ["agent/release-2.2.0"]
 
 jobs:
-  release:
-    name: Create Release
+  publish:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          # by default, it uses a depth of 1
-          # this fetches all history so that we can read each commit
-          fetch-depth: 0
-      - name: Generate Changelog
-        run: .github/release_message.sh > release_message.md
-      - name: Release
-        uses: softprops/action-gh-release@v2
+          ref: "a345bae8faeda84a2f48e1dd6fe3a4b4ffca4829"
+      - uses: astral-sh/setup-uv@v7
         with:
-          body_path: release_message.md
-
-  deploy:
-    needs: release
-    strategy:
-      fail-fast: true
-      matrix:
-        python-version: ["3.10"]
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Build and publish
+          python-version: "3.13"
+      - name: Check release commit and build
         run: |
-          uv build && uv publish -u __token__ -p ${{ secrets.POETRY_TOKEN }}
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+          python -c "import tomllib; assert tomllib.load(open('pyproject.toml', 'rb'))['project']['version'] == '2.2.0'"
+          uv build
+      - name: Publish to PyPI
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.POETRY_TOKEN }}
+        run: uv publish
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: "Python 3.10–3.15 and NumPy 2 support. Fix test and prediction indices, held-out datasets, sampling and the preprocessing CLI. Regenerate cached training splits in a new store_location. Python 3.15 may require HDF5 headers to build h5py."
+        run: gh release create "2.2.0" --target "a345bae8faeda84a2f48e1dd6fe3a4b4ffca4829" --title "2.2.0" --notes "$NOTES"
